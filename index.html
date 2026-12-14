@@ -157,6 +157,23 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, summary:focus-vis
 .s-tel.empty { color: var(--warn); font-size: 13px; }
 .card-body { border-top: 1px solid var(--line); padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .card-photo { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: var(--bg); margin-top: 8px; }
+.photo-row { display: flex; justify-content: flex-end; margin-top: -4px; }
+.photo-row button { min-height: 40px; font-size: 14px; }
+#crop-dialog { width: min(520px, calc(100vw - 24px)); padding: 16px; }
+.crop-wrap { display: flex; flex-direction: column; gap: 12px; }
+.crop-wrap p { font-size: 14px; color: var(--muted); }
+.crop-area { display: flex; justify-content: center; background: #000; border-radius: 8px; overflow: hidden; }
+.crop-stage { position: relative; display: inline-block; line-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+.crop-stage img { display: block; max-width: 100%; max-height: 56vh; pointer-events: none; -webkit-user-drag: none; }
+.crop-box { position: absolute; border: 2px solid #ffffff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); cursor: move; }
+.crop-box i { position: absolute; width: 44px; height: 44px; margin: -22px; }
+.crop-box i::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #ffffff; border: 3px solid var(--accent); }
+.crop-box i[data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.crop-box i[data-h="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.crop-box i[data-h="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.crop-box i[data-h="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.crop-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.crop-actions .primary { grid-column: 1 / -1; min-height: 48px; }
 .check { font-size: 13px; color: var(--warn); padding-top: 6px; }
 .fields { display: flex; flex-direction: column; }
 .field { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--line); }
@@ -327,6 +344,24 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   </div>
 </dialog>
 
+<dialog id="crop-dialog" aria-labelledby="crop-title">
+  <div class="crop-wrap">
+    <h2 id="crop-title">명함 사진 자르기</h2>
+    <p id="crop-help">네 모서리의 동그라미를 끌어 명함에 맞추세요. 네모 안쪽을 끌면 통째로 움직입니다.</p>
+    <div class="crop-area">
+      <div class="crop-stage" id="crop-stage">
+        <img id="crop-img" alt="자를 명함 사진">
+        <div class="crop-box" id="crop-box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
+      </div>
+    </div>
+    <div class="crop-actions">
+      <button type="button" class="primary" id="crop-apply">이대로 자르기</button>
+      <button type="button" id="crop-all">전체 선택</button>
+      <button type="button" id="crop-cancel">취소</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/tesseract.min.js"></script>
@@ -362,6 +397,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 
   var cards = loadCards();
   var openId = null;
+  var fulls = {}, lastFull = null;   // 명함별 전체 사진. 보관하지 않고 화면이 열려 있는 동안만 씁니다.
   var lastBlob = null, lastPhoto = "", previewUrl = null, reading = false, runId = 0;
   var worker = null, workerPromise = null;
 
@@ -459,6 +495,12 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       ph.alt = "찍은 명함";
       ph.src = c.photo;
       body.append(ph);
+      var phRow = el("div", "photo-row");
+      var bCrop = el("button", null, "사진 다시 자르기");
+      bCrop.type = "button";
+      bCrop.addEventListener("click", function () { openCrop(c); });
+      phRow.append(bCrop);
+      body.append(phRow);
     }
     if (c.raw) body.append(el("p", "check", "기계가 읽은 글자라 틀린 곳이 있을 수 있습니다. 이름과 번호를 명함과 꼭 맞춰 보세요."));
     var fields = el("div", "fields");
@@ -734,11 +776,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
         cv.toBlob(function (show) {
           if (!show) { rej(new Error("blob")); return; }
           // 배경 무늬와 그림자를 지운 그림을 따로 만들어 그것으로 글자를 읽습니다.
-          try { window.cleanCanvas(cv); } catch (e) { res({ show: show, ocr: show, photo: cardPhoto(orig, null) }); return; }
+          var full = fullPhoto(orig);
+          try { window.cleanCanvas(cv); } catch (e) { res({ show: show, ocr: show, photo: cardPhoto(orig, null), full: full, box: null }); return; }
           var box = null;
           try { box = window.findCardBox(cv); } catch (e) { box = null; }
           var photo = cardPhoto(orig, box);
-          cv.toBlob(function (ocr) { res({ show: show, ocr: ocr || show, photo: photo }); }, "image/png");
+          var nbox = box ? { x: box.x / orig.width, y: box.y / orig.height, w: box.w / orig.width, h: box.h / orig.height } : null;
+          cv.toBlob(function (ocr) { res({ show: show, ocr: ocr || show, photo: photo, full: full, box: nbox }); }, "image/png");
         }, "image/jpeg", 0.9);
       });
     });
@@ -754,11 +798,92 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       c2.height = Math.max(1, Math.round(b.h * s));
       var g2 = c2.getContext("2d");
       g2.imageSmoothingQuality = "high";
+      g2.fillStyle = "#ffffff";
+      g2.fillRect(0, 0, c2.width, c2.height);
       g2.drawImage(orig, b.x, b.y, b.w, b.h, 0, 0, c2.width, c2.height);
       var url = c2.toDataURL("image/jpeg", 0.72);
       return url.indexOf("data:image/jpeg;base64,") === 0 ? url : "";
     } catch (e) { return ""; }
   }
+
+  /* 손으로 다시 자를 때 쓸 전체 사진(긴 변 1400px). 화면을 닫기 전까지만 기억합니다. */
+  function fullPhoto(orig) {
+    try {
+      var s = Math.min(1, 1400 / Math.max(orig.width, orig.height));
+      var c2 = document.createElement("canvas");
+      c2.width = Math.max(1, Math.round(orig.width * s));
+      c2.height = Math.max(1, Math.round(orig.height * s));
+      c2.getContext("2d").drawImage(orig, 0, 0, c2.width, c2.height);
+      return c2.toDataURL("image/jpeg", 0.85);
+    } catch (e) { return ""; }
+  }
+
+  /* ---------- 손으로 자르기 ---------- */
+  var cropDlg = $("crop-dialog"), cropStage = $("crop-stage"), cropImg = $("crop-img"), cropBoxEl = $("crop-box");
+  var crop = { x: 0, y: 0, w: 1, h: 1 }, cropCard = null, cropDrag = null;
+  function drawCrop() {
+    cropBoxEl.style.left = crop.x * 100 + "%";
+    cropBoxEl.style.top = crop.y * 100 + "%";
+    cropBoxEl.style.width = crop.w * 100 + "%";
+    cropBoxEl.style.height = crop.h * 100 + "%";
+  }
+  function openCrop(c) {
+    var src = fulls[c.id];
+    cropCard = c;
+    cropImg.src = src ? src.url : c.photo;
+    crop = (src && src.box) ? { x: src.box.x, y: src.box.y, w: src.box.w, h: src.box.h } : { x: 0.04, y: 0.04, w: 0.92, h: 0.92 };
+    $("crop-help").textContent = src
+      ? "네 모서리의 동그라미를 끌어 명함에 맞추세요. 네모 안쪽을 끌면 통째로 움직입니다."
+      : "네 모서리의 동그라미를 끌어 맞추세요. 화면을 닫았다 연 뒤에는 지금 사진 안에서만 더 자를 수 있습니다.";
+    drawCrop();
+    if (cropDlg.showModal) cropDlg.showModal(); else cropDlg.setAttribute("open", "");
+  }
+  function cropPoint(e) {
+    var r = cropStage.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+  }
+  cropStage.addEventListener("pointerdown", function (e) {
+    var h = e.target && e.target.getAttribute ? e.target.getAttribute("data-h") : null;
+    var pt = cropPoint(e);
+    if (h) cropDrag = { mode: h };
+    else if (e.target === cropBoxEl) cropDrag = { mode: "move", dx: pt.x - crop.x, dy: pt.y - crop.y };
+    else return;
+    e.preventDefault();
+    try { cropStage.setPointerCapture(e.pointerId); } catch (err) { /* 잡지 못해도 끌기는 됩니다 */ }
+  });
+  cropStage.addEventListener("pointermove", function (e) {
+    if (!cropDrag) return;
+    var pt = cropPoint(e), min = 0.08, x0 = crop.x, y0 = crop.y, x1 = crop.x + crop.w, y1 = crop.y + crop.h;
+    if (cropDrag.mode === "move") {
+      crop.x = Math.max(0, Math.min(1 - crop.w, pt.x - cropDrag.dx));
+      crop.y = Math.max(0, Math.min(1 - crop.h, pt.y - cropDrag.dy));
+    } else {
+      if (cropDrag.mode.indexOf("w") >= 0) x0 = Math.min(pt.x, x1 - min);
+      if (cropDrag.mode.indexOf("e") >= 0) x1 = Math.max(pt.x, x0 + min);
+      if (cropDrag.mode.indexOf("n") >= 0) y0 = Math.min(pt.y, y1 - min);
+      if (cropDrag.mode.indexOf("s") >= 0) y1 = Math.max(pt.y, y0 + min);
+      crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    drawCrop();
+  });
+  var endCrop = function () { cropDrag = null; };
+  cropStage.addEventListener("pointerup", endCrop);
+  cropStage.addEventListener("pointercancel", endCrop);
+  $("crop-all").addEventListener("click", function () { crop = { x: 0, y: 0, w: 1, h: 1 }; drawCrop(); });
+  $("crop-cancel").addEventListener("click", function () { cropDlg.close(); });
+  $("crop-apply").addEventListener("click", function () {
+    var c = cropCard, W = cropImg.naturalWidth, H = cropImg.naturalHeight;
+    if (!c || !W || !H) { cropDlg.close(); return; }
+    var url = cardPhoto(cropImg, { x: Math.round(crop.x * W), y: Math.round(crop.y * H), w: Math.max(1, Math.round(crop.w * W)), h: Math.max(1, Math.round(crop.h * H)) });
+    if (!url) { toast("사진을 자르지 못했습니다. 다시 시도해 주세요."); return; }
+    c.photo = url;
+    if (fulls[c.id]) fulls[c.id].box = { x: crop.x, y: crop.y, w: crop.w, h: crop.h };
+    saveCards();
+    cropDlg.close();
+    openId = c.id;
+    render();
+    toast("명함 사진을 다시 잘랐습니다.");
+  });
 
   function onFile(input) {
     var file = input.files && input.files[0];
@@ -768,6 +893,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     prepare(file).then(function (r) {
       lastBlob = r.ocr;
       lastPhoto = r.photo || "";
+      lastFull = r.full ? { url: r.full, box: r.box } : null;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(r.show);
       previewEl.src = previewUrl;
@@ -821,6 +947,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
         return;
       }
       var c = cleanCard(Object.assign(parsed, { id: newId(), raw: text.trim(), photo: lastPhoto }));
+      if (lastFull) fulls[c.id] = lastFull;
       cards.unshift(c);
       openId = c.id;
       saveCards();
