@@ -36,7 +36,13 @@
     // 이메일
     for (i = 0; i < lines.length; i++) {
       m = lines[i].replace(/\s*@\s*/, "@").match(EMAIL_RE);
-      if (m) { if (!c.email) c.email = m[0]; used[i] = true; }
+      if (m) {
+        var em = m[0];
+        // 소문자 주소 안에서 숫자 옆의 대문자 O는 숫자 0을 잘못 읽은 것으로 봅니다.
+        if (!/[A-NP-Z]/.test(em)) em = em.replace(/O(?=\d)/g, "0").replace(/(\d)O/g, "$10");
+        if (!c.email) c.email = em;
+        used[i] = true;
+      }
     }
 
     // 전화번호: 번호 앞의 글자(M, T, F, 휴대폰, 팩스 등)로 나눕니다.
@@ -125,6 +131,22 @@
           c.department = lines[i]; used[i] = true; break;
         }
       }
+    }
+
+    // 매장 이름: "동수원점"처럼 점으로 끝나는 짧은 줄은 부서 칸에 넣습니다.
+    if (!c.department) {
+      for (i = 0; i < lines.length; i++) {
+        if (used[i]) continue;
+        m = lines[i].match(/(?:^|\s)([가-힣0-9]{2,8}점)$/);
+        if (m && lines[i].length <= 16) { c.department = m[1]; used[i] = true; break; }
+      }
+    }
+
+    // 계좌번호 줄은 메모에 남깁니다.
+    for (i = 0; i < lines.length; i++) {
+      if (used[i]) continue;
+      m = lines[i].match(/[가-힣]*(?:은행|농협|수협|신협|새마을금고|우체국|뱅크)\s*[\d\- ]{8,}.*$/);
+      if (m) { c.memo = c.memo ? c.memo + " / " + m[0].trim() : m[0].trim(); used[i] = true; }
     }
 
     // 한글 이름이 없으면 영문 이름 줄(두세 낱말, 첫 글자 대문자)

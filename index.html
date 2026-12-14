@@ -327,6 +327,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 
 <script src="vendor/tesseract.min.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="pre.js"></script>
 <script src="parse.js"></script>
 <script>
 (function () {
@@ -702,7 +703,12 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       g.imageSmoothingQuality = "high";
       g.drawImage(src, 0, 0, cv.width, cv.height);
       return new Promise(function (res, rej) {
-        cv.toBlob(function (b) { if (b) res(b); else rej(new Error("blob")); }, "image/jpeg", 0.92);
+        cv.toBlob(function (show) {
+          if (!show) { rej(new Error("blob")); return; }
+          // 배경 무늬와 그림자를 지운 그림을 따로 만들어 그것으로 글자를 읽습니다.
+          try { window.cleanCanvas(cv); } catch (e) { res({ show: show, ocr: show }); return; }
+          cv.toBlob(function (ocr) { res({ show: show, ocr: ocr || show }); }, "image/png");
+        }, "image/jpeg", 0.9);
       });
     });
   }
@@ -712,10 +718,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     input.value = "";
     if (!file) return;
     setStatus("");
-    prepare(file).then(function (blob) {
-      lastBlob = blob;
+    prepare(file).then(function (r) {
+      lastBlob = r.ocr;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      previewUrl = URL.createObjectURL(blob);
+      previewUrl = URL.createObjectURL(r.show);
       previewEl.src = previewUrl;
       previewEl.hidden = false;
       hintEl.hidden = true;
@@ -732,11 +738,23 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     setReading(true);
     setBusy("읽기 도구를 준비하는 중… (처음에는 오래 걸립니다)", 0);
     setStatus("");
-    getWorker().then(function (w) { return w.recognize(lastBlob); }).then(function (res) {
+    getWorker().then(function (w) {
+      return w.setParameters({ tessedit_pageseg_mode: "3" }).then(function () { return w.recognize(lastBlob); }).then(function (res) {
+        var text = (res && res.data && res.data.text) || "";
+        var parsed = window.parseCard(text);
+        if (my !== runId || (parsed.name && (parsed.mobile || parsed.phone))) return { text: text, parsed: parsed };
+        // 이름이나 번호가 빠졌으면 다른 방식으로 한 번 더 읽어 빈칸만 채웁니다.
+        return w.setParameters({ tessedit_pageseg_mode: "6" }).then(function () { return w.recognize(lastBlob); }).then(function (res2) {
+          var t2 = (res2 && res2.data && res2.data.text) || "";
+          var p2 = window.parseCard(t2);
+          FIELDS.forEach(function (f) { if (!parsed[f[0]] && p2[f[0]]) parsed[f[0]] = p2[f[0]]; });
+          return { text: text + "\n\n" + t2, parsed: parsed };
+        });
+      });
+    }).then(function (out) {
       if (my !== runId) return;
       setReading(false);
-      var text = (res && res.data && res.data.text) || "";
-      var parsed = window.parseCard(text);
+      var text = out.text, parsed = out.parsed;
       var has = FIELDS.some(function (f) { return parsed[f[0]]; });
       if (!has && text.replace(/\s/g, "").length < 6) {
         setStatus("명함 글자를 찾지 못했습니다. 더 밝은 곳에서 명함이 화면에 꽉 차게 다시 찍어 주세요.");
