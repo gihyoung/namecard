@@ -156,6 +156,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, summary:focus-vis
 .s-tel { grid-column: 2; grid-row: 1 / span 2; font-variant-numeric: tabular-nums; font-weight: 500; font-size: 15px; text-align: right; }
 .s-tel.empty { color: var(--warn); font-size: 13px; }
 .card-body { border-top: 1px solid var(--line); padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.card-photo { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: var(--bg); margin-top: 8px; }
 .check { font-size: 13px; color: var(--warn); padding-top: 6px; }
 .fields { display: flex; flex-direction: column; }
 .field { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--line); }
@@ -306,7 +307,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     </ul>
   </section>
 
-  <p class="privacy">명함 사진과 읽은 내용은 이 휴대폰 밖으로 나가지 않습니다. 글자 읽기는 휴대폰 안에서 이루어지고, 목록은 이 브라우저에만 보관됩니다. 처음 읽을 때는 읽기 도구(약 9MB)를 내려받느라 시간이 더 걸립니다.</p>
+  <p class="privacy">찍은 명함은 명함 부분만 잘라 연락처 사진으로 함께 들어갑니다. 명함 사진과 읽은 내용은 이 휴대폰 밖으로 나가지 않습니다. 글자 읽기는 휴대폰 안에서 이루어지고, 목록은 이 브라우저에만 보관됩니다. 처음 읽을 때는 읽기 도구(약 9MB)를 내려받느라 시간이 더 걸립니다.</p>
 
   <div class="bar">
     <div class="bar-row">
@@ -361,7 +362,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 
   var cards = loadCards();
   var openId = null;
-  var lastBlob = null, previewUrl = null, reading = false, runId = 0;
+  var lastBlob = null, lastPhoto = "", previewUrl = null, reading = false, runId = 0;
   var worker = null, workerPromise = null;
 
   /* ---------- 보관 ---------- */
@@ -373,7 +374,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     } catch (e) { return []; }
   }
   function saveCards() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(cards)); } catch (e) { /* 보관 못 해도 화면은 그대로 씁니다 */ }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(cards)); }
+    catch (e) {
+      // 보관 공간이 모자라면 사진은 빼고 글자만 보관합니다. 지금 화면에는 사진이 그대로 남습니다.
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(cards.map(function (c) { var o = Object.assign({}, c); o.photo = ""; return o; })));
+      } catch (e2) { /* 보관 못 해도 화면은 그대로 씁니다 */ }
+    }
   }
   function cleanCard(c) {
     var out = { id: String(c.id || newId()), at: c.at || new Date().toISOString() };
@@ -382,6 +389,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       out[f[0]] = (typeof v === "string" || typeof v === "number") ? String(v).trim().slice(0, 300) : "";
     });
     out.raw = typeof c.raw === "string" ? c.raw.slice(0, 4000) : "";
+    out.photo = (typeof c.photo === "string" && c.photo.indexOf("data:image/jpeg;base64,") === 0 && c.photo.length < 600000) ? c.photo : "";
     return out;
   }
   function newId() { return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -445,6 +453,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     d.append(sum);
 
     var body = el("div", "card-body");
+    if (c.photo) {
+      var ph = document.createElement("img");
+      ph.className = "card-photo";
+      ph.alt = "찍은 명함";
+      ph.src = c.photo;
+      body.append(ph);
+    }
     if (c.raw) body.append(el("p", "check", "기계가 읽은 글자라 틀린 곳이 있을 수 있습니다. 이름과 번호를 명함과 꼭 맞춰 보세요."));
     var fields = el("div", "fields");
     FIELDS.forEach(function (f) {
@@ -577,6 +592,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     if (c.phone) L.push("TEL;TYPE=WORK,VOICE:" + telClean(c.phone));
     if (c.email) L.push("EMAIL;TYPE=INTERNET,WORK:" + esc(c.email));
     if (!brief) {
+      if (c.photo) {
+        // 명함 사진을 연락처 사진으로 넣습니다. 긴 줄은 75자마다 접습니다.
+        var ph = "PHOTO;ENCODING=b;TYPE=JPEG:" + c.photo.slice("data:image/jpeg;base64,".length);
+        var parts = [ph.slice(0, 75)], k;
+        for (k = 75; k < ph.length; k += 74) parts.push(" " + ph.slice(k, k + 74));
+        L.push(parts.join("\r\n"));
+      }
       if (c.fax) L.push("TEL;TYPE=WORK,FAX:" + telClean(c.fax));
       if (c.address) L.push("ADR;TYPE=WORK:;;" + esc(c.address) + ";;;;");
       if (c.website) L.push("URL:" + esc(c.website));
@@ -705,15 +727,37 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       var g = cv.getContext("2d");
       g.imageSmoothingQuality = "high";
       g.drawImage(src, 0, 0, cv.width, cv.height);
+      var orig = document.createElement("canvas");      // 연락처에 넣을 사진용 원본
+      orig.width = cv.width; orig.height = cv.height;
+      orig.getContext("2d").drawImage(cv, 0, 0);
       return new Promise(function (res, rej) {
         cv.toBlob(function (show) {
           if (!show) { rej(new Error("blob")); return; }
           // 배경 무늬와 그림자를 지운 그림을 따로 만들어 그것으로 글자를 읽습니다.
-          try { window.cleanCanvas(cv); } catch (e) { res({ show: show, ocr: show }); return; }
-          cv.toBlob(function (ocr) { res({ show: show, ocr: ocr || show }); }, "image/png");
+          try { window.cleanCanvas(cv); } catch (e) { res({ show: show, ocr: show, photo: cardPhoto(orig, null) }); return; }
+          var box = null;
+          try { box = window.findCardBox(cv); } catch (e) { box = null; }
+          var photo = cardPhoto(orig, box);
+          cv.toBlob(function (ocr) { res({ show: show, ocr: ocr || show, photo: photo }); }, "image/png");
         }, "image/jpeg", 0.9);
       });
     });
+  }
+
+  /* 명함 부분만 잘라 작은 사진(긴 변 720px)으로 만듭니다. 연락처 사진으로 들어갑니다. */
+  function cardPhoto(orig, box) {
+    try {
+      var b = box || { x: 0, y: 0, w: orig.width, h: orig.height };
+      var s = Math.min(1, 720 / Math.max(b.w, b.h));
+      var c2 = document.createElement("canvas");
+      c2.width = Math.max(1, Math.round(b.w * s));
+      c2.height = Math.max(1, Math.round(b.h * s));
+      var g2 = c2.getContext("2d");
+      g2.imageSmoothingQuality = "high";
+      g2.drawImage(orig, b.x, b.y, b.w, b.h, 0, 0, c2.width, c2.height);
+      var url = c2.toDataURL("image/jpeg", 0.72);
+      return url.indexOf("data:image/jpeg;base64,") === 0 ? url : "";
+    } catch (e) { return ""; }
   }
 
   function onFile(input) {
@@ -723,6 +767,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     setStatus("");
     prepare(file).then(function (r) {
       lastBlob = r.ocr;
+      lastPhoto = r.photo || "";
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(r.show);
       previewEl.src = previewUrl;
@@ -775,7 +820,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
         btnRetry.hidden = false;
         return;
       }
-      var c = cleanCard(Object.assign(parsed, { id: newId(), raw: text.trim() }));
+      var c = cleanCard(Object.assign(parsed, { id: newId(), raw: text.trim(), photo: lastPhoto }));
       cards.unshift(c);
       openId = c.id;
       saveCards();

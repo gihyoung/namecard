@@ -55,5 +55,31 @@
     return cv;
   }
 
+  /* 글자만 남긴 그림에서 명함이 있는 네모 범위를 찾습니다. 못 찾으면 null. */
+  function findCardBox(cv) {
+    var W = cv.width, H = cv.height, st = 4;
+    var d = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    var rows = new Float32Array(Math.ceil(H / st)), cols = new Float32Array(Math.ceil(W / st)), x, y;
+    for (y = 0; y < H; y += st) for (x = 0; x < W; x += st) {
+      if (d[(y * W + x) * 4] < 110) { rows[y / st | 0]++; cols[x / st | 0]++; }
+    }
+    // 글자 양의 2%~98% 구간을 명함 범위로 봅니다. 멀리 떨어진 얼룩 몇 점에는 끌려가지 않습니다.
+    function span(arr) {
+      var total = 0, i, acc = 0, a = -1, b2 = -1;
+      for (i = 0; i < arr.length; i++) total += arr[i];
+      if (total < 50) return null;
+      for (i = 0; i < arr.length; i++) { acc += arr[i]; if (a < 0 && acc >= total * 0.02) a = i; if (acc >= total * 0.98) { b2 = i; break; } }
+      return { a: a, b: b2 };
+    }
+    var r = span(rows), c = span(cols);
+    if (!r || !c) return null;
+    var x0 = c.a * st, x1 = (c.b + 1) * st, y0 = r.a * st, y1 = (r.b + 1) * st;
+    var px = (x1 - x0) * 0.09, py = (y1 - y0) * 0.12;
+    x0 = Math.max(0, x0 - px); x1 = Math.min(W, x1 + px); y0 = Math.max(0, y0 - py); y1 = Math.min(H, y1 + py);
+    if ((x1 - x0) * (y1 - y0) < W * H * 0.06) return null;
+    return { x: x0 | 0, y: y0 | 0, w: (x1 - x0) | 0, h: (y1 - y0) | 0 };
+  }
+
   root.cleanCanvas = cleanCanvas;
+  root.findCardBox = findCardBox;
 })(typeof window !== "undefined" ? window : globalThis);
