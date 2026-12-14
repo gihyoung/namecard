@@ -742,13 +742,24 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       return w.setParameters({ tessedit_pageseg_mode: "3" }).then(function () { return w.recognize(lastBlob); }).then(function (res) {
         var text = (res && res.data && res.data.text) || "";
         var parsed = window.parseCard(text);
-        if (my !== runId || (parsed.name && (parsed.mobile || parsed.phone))) return { text: text, parsed: parsed };
-        // 이름이나 번호가 빠졌으면 다른 방식으로 한 번 더 읽어 빈칸만 채웁니다.
-        return w.setParameters({ tessedit_pageseg_mode: "6" }).then(function () { return w.recognize(lastBlob); }).then(function (res2) {
-          var t2 = (res2 && res2.data && res2.data.text) || "";
-          var p2 = window.parseCard(t2);
-          FIELDS.forEach(function (f) { if (!parsed[f[0]] && p2[f[0]]) parsed[f[0]] = p2[f[0]]; });
-          return { text: text + "\n\n" + t2, parsed: parsed };
+        var done = function () { return parsed.name && parsed.company && (parsed.mobile || parsed.phone); };
+        var texts = [text];
+        // 빠진 칸이 있으면 읽는 방식을 바꿔 다시 읽고, 빈칸만 채웁니다.
+        var again = function (mode) {
+          if (my !== runId || done()) return Promise.resolve();
+          return w.setParameters({ tessedit_pageseg_mode: mode }).then(function () { return w.recognize(lastBlob); }).then(function (res2) {
+            var t2 = (res2 && res2.data && res2.data.text) || "";
+            var p2 = window.parseCard(t2);
+            FIELDS.forEach(function (f) {
+              if (parsed[f[0]] || !p2[f[0]]) return;
+              if (f[0] === "name" && !p2.nameSure) return;   // 직함 옆에서 찾은 이름만 믿습니다.
+              parsed[f[0]] = p2[f[0]];
+            });
+            texts.push(t2);
+          });
+        };
+        return again("11").then(function () { return again("6"); }).then(function () {
+          return { text: texts.join("\n\n"), parsed: parsed };
         });
       });
     }).then(function (out) {
