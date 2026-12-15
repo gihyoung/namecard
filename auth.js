@@ -77,7 +77,7 @@
 
     busy = true; submit.disabled = true; say(mode === "up" ? "가입하는 중…" : "로그인하는 중…");
     var req = mode === "up"
-      ? call("signup", { email: em, password: p })
+      ? call("signup?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { email: em, password: p })
       : call("token?grant_type=password", { email: em, password: p });
     req.then(function (j) {
       if (j.access_token) { pw.value = ""; pw2.value = ""; show(keep(j)); return; }
