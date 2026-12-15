@@ -280,6 +280,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .auth-card input { width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .auth-hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 .auth-msg { min-height: 1.5em; margin: 10px 0 4px; font-size: 14px; color: var(--muted); }
+.auth-link { background: transparent; border: 0; color: var(--muted); font-size: 14px; text-decoration: underline; min-height: 44px; margin-top: 6px; }
 .auth-msg.bad { color: var(--danger); }
 .auth-msg.good { color: var(--accent); }
 .user-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -298,10 +299,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       <button type="button" role="tab" id="tab-in" aria-selected="true">로그인</button>
       <button type="button" role="tab" id="tab-up" aria-selected="false">회원가입</button>
     </div>
+    <div id="auth-email-row">
     <label for="auth-email">이메일</label>
     <input id="auth-email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-    <label for="auth-pw">비밀번호</label>
-    <input id="auth-pw" type="password" autocomplete="current-password" required>
+    </div>
+    <div id="auth-pw-row">
+      <label for="auth-pw" id="auth-pw-label">비밀번호</label>
+      <input id="auth-pw" type="password" autocomplete="current-password" required>
+    </div>
     <div id="auth-pw2-row" hidden>
       <label for="auth-pw2">비밀번호 한 번 더</label>
       <input id="auth-pw2" type="password" autocomplete="new-password">
@@ -309,6 +314,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     </div>
     <p class="auth-msg" id="auth-msg" role="status" aria-live="polite"></p>
     <button type="submit" class="primary" id="auth-submit">로그인</button>
+    <button type="button" class="auth-link" id="auth-forgot">비밀번호를 잊으셨나요?</button>
   </form>
 </main>
 
