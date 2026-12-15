@@ -270,10 +270,53 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 }
 .toast.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* 회원가입 · 로그인 */
+[hidden] { display: none !important; }
+.auth-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; margin-top: 16px; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.auth-tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.auth-card label { color: var(--muted); font-size: 14px; margin: 10px 0 6px; display: block; }
+.auth-card input { width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.auth-hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.auth-msg { min-height: 1.5em; margin: 10px 0 4px; font-size: 14px; color: var(--muted); }
+.auth-msg.bad { color: var(--danger); }
+.auth-msg.good { color: var(--accent); }
+.user-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.user-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.user-bar button { min-height: 36px; padding: 4px 12px; font-size: 13px; flex: none; }
 </style>
 </head>
 <body>
-<main>
+<main id="auth-view" class="auth" hidden>
+  <header>
+    <h1>명함 연락처 등록</h1>
+    <p class="lead">로그인하거나 회원가입을 하면 쓸 수 있습니다.</p>
+  </header>
+  <form id="auth-form" class="auth-card" novalidate>
+    <div class="auth-tabs" role="tablist">
+      <button type="button" role="tab" id="tab-in" aria-selected="true">로그인</button>
+      <button type="button" role="tab" id="tab-up" aria-selected="false">회원가입</button>
+    </div>
+    <label for="auth-email">이메일</label>
+    <input id="auth-email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="auth-pw">비밀번호</label>
+    <input id="auth-pw" type="password" autocomplete="current-password" required>
+    <div id="auth-pw2-row" hidden>
+      <label for="auth-pw2">비밀번호 한 번 더</label>
+      <input id="auth-pw2" type="password" autocomplete="new-password">
+      <p class="auth-hint">8자 이상으로 정해 주세요.</p>
+    </div>
+    <p class="auth-msg" id="auth-msg" role="status" aria-live="polite"></p>
+    <button type="submit" class="primary" id="auth-submit">로그인</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <div class="user-bar" id="user-bar" hidden>
+    <span id="auth-who"></span>
+    <button type="button" class="quiet" id="btn-logout">로그아웃</button>
+  </div>
   <header>
     <h1>명함 연락처 등록</h1>
     <p class="lead">명함을 찍으면 이름과 전화번호를 읽어 드립니다. 내용을 확인하고 연락처에 등록하세요.</p>
@@ -364,6 +407,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="config.js"></script>
+<script src="auth.js"></script>
 <script src="vendor/tesseract.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="pre.js"></script>
