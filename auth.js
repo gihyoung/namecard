@@ -44,9 +44,25 @@
     });
   }
 
+  function idOf(token) {
+    try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""; } catch (e) { return ""; }
+  }
   function keep(j) {
-    var s = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || "" };
+    var s = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || "", id: idOf(j.access_token) };
     save(s); return s;
+  }
+  // 로그인·로그아웃이 끝나면 화면을 새로 열어, 그 회원의 명함 목록으로 바꿉니다.
+  function enter(j) { keep(j); location.reload(); }
+
+  var renewing = null;
+  function token() {
+    var s = load();
+    if (!s) return Promise.reject(new Error("로그인 필요"));
+    if (s.until - Date.now() > 60 * 1000) return Promise.resolve(s.access);
+    if (!renewing) renewing = call("token?grant_type=refresh_token", { refresh_token: s.refresh })
+      .then(function (j) { renewing = null; return keep(j).access; })
+      .catch(function (err) { renewing = null; if (err.status) { save(null); location.reload(); } throw err; });
+    return renewing;
   }
 
   function say(text, kind) { msg.textContent = text || ""; msg.className = "auth-msg" + (kind ? " " + kind : ""); }
@@ -102,10 +118,10 @@
       }
       if (was === "new") {
         pw.value = ""; pw2.value = "";
-        fresh.user = { email: j.email }; show(keep(fresh)); fresh = null; setMode("in");
+        fresh.user = { email: j.email }; enter(fresh);
         return;
       }
-      if (j.access_token) { pw.value = ""; pw2.value = ""; show(keep(j)); return; }
+      if (j.access_token) { pw.value = ""; pw2.value = ""; enter(j); return; }
       // 가입은 됐지만 이메일 확인이 남은 경우
       if (j.identities && j.identities.length === 0) { setMode("in"); say("이미 가입된 이메일입니다. 로그인해 주세요.", "bad"); return; }
       setMode("in");
@@ -117,8 +133,9 @@
 
   $("btn-logout").addEventListener("click", function () {
     var s = load();
-    save(null); show(null); setMode("in");
-    if (s && cfg.url) call("logout", {}, s.access).catch(function () {});
+    save(null);
+    var done = function () { location.reload(); };
+    if (s && cfg.url) call("logout", {}, s.access).then(done, done); else done();
   });
 
   // 메일의 링크를 누르고 돌아온 경우: 주소 뒤에 붙어 온 값을 읽고 바로 지웁니다.
@@ -127,6 +144,8 @@
 
   // 시작: 로그인 기록이 있으면 바로 들어가고, 기한이 다 됐으면 새로 받아 옵니다.
   var s = load();
+  if (s && !s.id && s.access) { s.id = idOf(s.access); save(s); }
+  window.NamecardAuth = { user: s && s.refresh && s.id ? { id: s.id, email: s.email } : null, token: token };
   setMode("in");
   if (back.get("error")) {
     show(null);
@@ -137,7 +156,7 @@
     else {
       // 가입 확인 링크로 돌아온 경우: 바로 로그인된 상태로 들어갑니다.
       show(null); say("확인하는 중…");
-      call("user", null, fresh.access_token, "GET").then(function (u) { fresh.user = { email: u.email }; show(keep(fresh)); fresh = null; })
+      call("user", null, fresh.access_token, "GET").then(function (u) { fresh.user = { email: u.email }; enter(fresh); })
         .catch(function () { fresh = null; say("이메일 확인이 끝났습니다. 로그인해 주세요.", "good"); });
     }
   } else if (s && s.refresh) {

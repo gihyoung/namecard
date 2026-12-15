@@ -284,6 +284,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .auth-msg.bad { color: var(--danger); }
 .auth-msg.good { color: var(--accent); }
 .user-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.sync-state { margin-right: auto; }
+.sync-state.bad { color: var(--warn); }
 .user-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .user-bar button { min-height: 36px; padding: 4px 12px; font-size: 13px; flex: none; }
 </style>
@@ -320,6 +322,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 
 <main id="app" hidden>
   <div class="user-bar" id="user-bar" hidden>
+    <span class="sync-state" id="sync-state" role="status"></span>
     <span id="auth-who"></span>
     <button type="button" class="quiet" id="btn-logout">로그아웃</button>
   </div>
@@ -415,6 +418,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 
 <script src="config.js"></script>
 <script src="auth.js"></script>
+<script src="sync.js"></script>
 <script src="vendor/tesseract.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="pre.js"></script>
@@ -436,7 +440,15 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     ["website", "홈페이지", "url"],
     ["memo", "메모", "text"]
   ];
-  var STORE_KEY = "namecards.v1";
+  var me = window.NamecardAuth && window.NamecardAuth.user;
+  var OLD_KEY = "namecards.v1";
+  var STORE_KEY = me ? OLD_KEY + "." + me.id : OLD_KEY;
+  // 회원가입이 생기기 전에 이 휴대폰에 모아 둔 명함은, 처음 로그인한 회원의 목록으로 옮깁니다.
+  if (me) try {
+    var old = localStorage.getItem(OLD_KEY);
+    if (old && !localStorage.getItem(STORE_KEY)) localStorage.setItem(STORE_KEY, old);
+    if (old) localStorage.removeItem(OLD_KEY);
+  } catch (e) {}
 
   var $ = function (id) { return document.getElementById(id); };
   var listEl = $("list"), countEl = $("count"), statusEl = $("status");
@@ -460,7 +472,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       return raw.filter(function (c) { return c && typeof c === "object" && c.id; }).map(cleanCard);
     } catch (e) { return []; }
   }
+  var sync = null;
   function saveCards() {
+    if (sync) sync.changed();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(cards)); }
     catch (e) {
       // 보관 공간이 모자라면 사진은 빼고 글자만 보관합니다. 지금 화면에는 사진이 그대로 남습니다.
@@ -1037,6 +1051,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     render();
     var inp = document.getElementById("f-" + c.id + "-name");
     if (inp) inp.focus();
+  });
+
+  var syncEl = $("sync-state");
+  if (window.NamecardSync) sync = window.NamecardSync({
+    get: function () { return cards; },
+    set: function (list) { cards = list; saveCards(); render(); },
+    clean: cleanCard,
+    state: function (text, kind) { syncEl.textContent = text; syncEl.className = "sync-state" + (kind === "bad" ? " bad" : ""); }
   });
 
   render();
