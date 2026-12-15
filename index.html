@@ -284,6 +284,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .auth-msg.bad { color: var(--danger); }
 .auth-msg.good { color: var(--accent); }
 .user-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.card.sent > summary .s-name::after { content: "등록함"; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; vertical-align: middle; }
+.sent-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--ink); font-size: 14px; }
 .sync-state { margin-right: auto; }
 .sync-state.bad { color: var(--warn); }
 .user-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -328,7 +330,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   </div>
   <header>
     <h1>명함 연락처 등록</h1>
-    <p class="lead">명함을 찍으면 이름과 전화번호를 읽어 드립니다. 내용을 확인하고 연락처에 등록하세요.</p>
+    <p class="lead">명함을 찍으면 이름과 전화번호를 읽어 드립니다. 내용을 확인하고 연락처에 등록하세요. 등록한 명함은 목록에서 지워 주세요.</p>
   </header>
 
   <section class="scan" aria-labelledby="scan-h">
@@ -376,7 +378,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     </ul>
   </section>
 
-  <p class="privacy">찍은 명함은 명함 부분만 잘라 연락처 사진으로 함께 들어갑니다. 명함 사진과 읽은 내용은 이 휴대폰 밖으로 나가지 않습니다. 글자 읽기는 휴대폰 안에서 이루어지고, 목록은 이 브라우저에만 보관됩니다. 처음 읽을 때는 읽기 도구(약 9MB)를 내려받느라 시간이 더 걸립니다.</p>
+  <p class="privacy">찍은 명함은 명함 부분만 잘라 연락처 사진으로 함께 들어갑니다. 글자 읽기는 휴대폰 안에서 이루어집니다. 목록의 명함 내용과 사진은 로그인한 회원의 보관함에 올라가, 다른 휴대폰에서 로그인해도 보입니다. 다른 회원은 볼 수 없습니다. 목록에서 지우면 보관함에서도 함께 지워집니다. 처음 읽을 때는 읽기 도구(약 9MB)를 내려받느라 시간이 더 걸립니다.</p>
 
   <div class="bar">
     <div class="bar-row">
@@ -489,6 +491,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
       var v = c[f[0]];
       out[f[0]] = (typeof v === "string" || typeof v === "number") ? String(v).trim().slice(0, 300) : "";
     });
+    out.sent = c.sent ? "1" : "";
     out.raw = typeof c.raw === "string" ? c.raw.slice(0, 4000) : "";
     out.photo = (typeof c.photo === "string" && c.photo.indexOf("data:image/jpeg;base64,") === 0 && c.photo.length < 600000) ? c.photo : "";
     return out;
@@ -554,6 +557,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     d.append(sum);
 
     var body = el("div", "card-body");
+    if (c.sent) {
+      d.classList.add("sent");
+      body.append(el("p", "sent-note", "연락처에 등록한 명함입니다. 연락처에 들어갔는지 확인한 뒤, 아래 삭제 버튼으로 지워 주세요."));
+    }
     if (c.photo) {
       var ph = document.createElement("img");
       ph.className = "card-photo";
@@ -613,7 +620,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     bSave.addEventListener("click", function () {
       if (!c.name && !mainTel(c)) { toast("이름이나 번호를 먼저 채워 주세요."); return; }
       saveVcf(vcard(c, false), "contact.vcf");
-      toast("연락처 파일을 내보냈습니다. 열어서 저장해 주세요.");
+      c.sent = "1"; saveCards(); render();
+      toast("연락처 파일을 내보냈습니다. 열어서 저장한 뒤, 이 명함은 목록에서 지워 주세요.");
     });
     var bCopy = el("button", null, "번호 복사");
     bCopy.type = "button";
@@ -661,9 +669,12 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     btnClear.hidden = n === 0;
     btnExport.disabled = n === 0;
     btnExport.textContent = n > 0 ? "모두 연락처에 등록 (" + n + "명)" : "모두 연락처에 등록";
+    var done = cards.filter(function (c) { return c.sent; }).length;
     barNote.textContent = n === 0
       ? "명함을 한 장 이상 읽으면 등록할 수 있습니다."
-      : "목록의 명함을 연락처 파일 하나로 내보냅니다. 열면 한꺼번에 추가됩니다.";
+      : done > 0
+        ? "등록한 명함 " + done + "장이 목록에 남아 있습니다. 연락처에 들어갔는지 확인한 뒤 지워 주세요."
+        : "목록의 명함을 연락처 파일 하나로 내보냅니다. 열면 한꺼번에 추가됩니다.";
   }
 
   var toastTimer = null;
@@ -733,7 +744,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     var d = new Date();
     var stamp = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     saveVcf(cards.map(function (c) { return vcard(c, false); }).join(""), "contacts_" + stamp + ".vcf");
-    toast(cards.length + "명의 연락처 파일을 내보냈습니다. 열어서 저장해 주세요.");
+    cards.forEach(function (c) { c.sent = "1"; });
+    saveCards(); render();
+    toast(cards.length + "명의 연락처 파일을 내보냈습니다. 열어서 저장한 뒤, 목록을 비워 주세요.");
   });
 
   twoStep(btnClear, "목록 비우기", "한 번 더 누르면 모두 삭제", function () {
