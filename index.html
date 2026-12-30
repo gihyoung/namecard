@@ -378,7 +378,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     </ul>
   </section>
 
-  <p class="privacy">찍은 명함은 명함 부분만 잘라 연락처 사진으로 함께 들어갑니다. 글자 읽기는 휴대폰 안에서 이루어집니다. 목록의 명함 내용과 사진은 로그인한 회원의 보관함에 올라가, 다른 휴대폰에서 로그인해도 보입니다. 다른 회원은 볼 수 없습니다. 목록에서 지우면 보관함에서도 함께 지워집니다. 처음 읽을 때는 읽기 도구(약 9MB)를 내려받느라 시간이 더 걸립니다.</p>
+  <p class="privacy">찍은 명함은 명함 부분만 잘라 연락처 사진으로 함께 들어갑니다. 글자는 Claude(Anthropic)가 읽습니다. 그때 명함 사진이 보관소를 거쳐 Anthropic으로 전해집니다. Claude를 쓸 수 없을 때만 휴대폰 안에서 읽습니다. 목록의 명함 내용과 사진은 로그인한 회원의 보관함에 올라가, 다른 휴대폰에서 로그인해도 보입니다. 다른 회원은 볼 수 없습니다. 목록에서 지우면 보관함에서도 함께 지워집니다. 휴대폰 안에서 읽을 때는 처음에 읽기 도구(약 9MB)를 내려받느라 시간이 더 걸립니다.</p>
 
   <div class="bar">
     <div class="bar-row">
@@ -984,12 +984,71 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
     });
   }
 
+  /* Claude로 먼저 읽고, 안 되면 휴대폰 안에서 읽습니다. */
+  var cloudOff = false;
+  function readCloud() {
+    var cfg = window.NAMECARD_CONFIG || {}, auth = window.NamecardAuth;
+    var m = /^data:(image\/[a-z]+);base64,(.+)$/.exec((lastFull && lastFull.url) || "");
+    if (cloudOff || !m || !auth || !auth.user || !cfg.url || !cfg.key || !window.fetch) return Promise.reject(new Error("skip"));
+    return auth.token().then(function (t) {
+      var ctl = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 45000);
+      return fetch(cfg.url + "/functions/v1/read-card", {
+        method: "POST",
+        headers: { apikey: cfg.key, Authorization: "Bearer " + t, "Content-Type": "application/json" },
+        body: JSON.stringify({ image: m[2], type: m[1] }),
+        signal: ctl ? ctl.signal : undefined
+      }).then(function (r) {
+        clearTimeout(timer);
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (r.ok && j && Array.isArray(j.cards)) return j.cards;
+          var e = new Error((j && j.error) || "http"); e.code = (j && j.error) || "http";
+          throw e;
+        });
+      }, function (e) { clearTimeout(timer); throw e; });
+    });
+  }
+
   function readCard() {
     if (!lastBlob || reading) return;
     var my = ++runId;
     setReading(true);
-    setBusy("읽기 도구를 준비하는 중… (처음에는 오래 걸립니다)", 0);
     setStatus("");
+    setBusy("Claude가 명함을 읽는 중…", 0);
+    readCloud().then(function (arr) {
+      if (my !== runId) return;
+      var found = arr.filter(function (c) { return c && typeof c === "object"; }).map(function (c) {
+        return cleanCard(Object.assign({}, c, { id: newId() }));
+      }).filter(function (c) { return FIELDS.some(function (f) { return c[f[0]]; }); });
+      setReading(false);
+      if (found.length === 0) {
+        setStatus("명함 글자를 찾지 못했습니다. 더 밝은 곳에서 명함이 화면에 꽉 차게 다시 찍어 주세요.");
+        btnRetry.hidden = false;
+        return;
+      }
+      if (found.length === 1) {
+        found[0].photo = lastPhoto;
+        if (lastFull) fulls[found[0].id] = lastFull;
+      }
+      cards = found.concat(cards);
+      openId = found[0].id;
+      saveCards();
+      render();
+      toast(found.length === 1 ? "명함을 읽었습니다. 내용을 확인해 주세요." : found.length + "장을 읽었습니다. 내용을 확인해 주세요.");
+      var first = listEl.querySelector("details");
+      if (first && first.scrollIntoView) first.scrollIntoView({ block: "nearest" });
+    }, function (e) {
+      if (my !== runId) return;
+      var code = e && e.code;
+      if (code === "no_key" || code === "bad_key") cloudOff = true;   // 열쇠가 없으면 이번에는 더 묻지 않습니다.
+      if (code === "day_limit") toast("오늘 Claude로 읽을 수 있는 장수를 넘었습니다. 휴대폰 안에서 읽습니다.");
+      else if (e && e.message !== "skip") toast("Claude로 읽지 못해 휴대폰 안에서 읽습니다. 정확도가 낮을 수 있습니다.");
+      readLocal(my);
+    });
+  }
+
+  function readLocal(my) {
+    setBusy("읽기 도구를 준비하는 중… (처음에는 오래 걸립니다)", 0);
     getWorker().then(function (w) {
       return w.setParameters({ tessedit_pageseg_mode: "3" }).then(function () { return w.recognize(lastBlob); }).then(function (res) {
         var text = (res && res.data && res.data.text) || "";
